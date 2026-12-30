@@ -8,7 +8,7 @@ npm run data   # downloads the newest forecast and station readings (under a min
 npm run dev
 ```
 
-`npm run data` must run again to stay current. NOAA publishes a run every 6 hours and SLF readings change every 30 minutes, so an hourly schedule is sensible. It only writes static files to `public/data`, so the built site needs no server. Building a new IMS chart briefly needs about 2 GB of memory; it is skipped when the chart has not changed.
+`npm run data` must run again to stay current. NOAA publishes a run every 6 hours and SLF readings change every 30 minutes, so an hourly schedule is sensible. It only writes static files to `public/data`, so the built site needs no server. A refresh with a new IMS chart briefly needs about 3 GB of memory; it is skipped when the chart has not changed.
 
 ## Publishing
 
@@ -18,7 +18,8 @@ npm run dev
 
 | What | Source |
 | --- | --- |
-| Snow depth, snowfall, wind, temperature | NOAA GFS, 0.25°, every 3 h |
+| Snow depth | ECMWF IFS (9 km, world) and DWD ICON (7 km, Europe), from Open-Meteo's public archive, CC BY 4.0. NOAA GFS for snow on sea ice |
+| Snowfall, wind, temperature | NOAA GFS, 0.25°, every 3 h |
 | Measured depth in Switzerland | SLF (IMIS and study plots) |
 | 3D terrain | Mapterhorn tiles. In Switzerland these match swissALTI3D: `npm run check:terrain` compares them with the original files |
 | Swiss imagery | swisstopo SWISSIMAGE |
@@ -30,4 +31,8 @@ npm run dev
 
 ## How the detailed snow is made
 
-From zoom 5, `src/snow.worker.ts` paints snow on each terrain tile. In Switzerland, depth comes from a local fit of station depth against height (`src/snowmodel.ts`). Elsewhere the forecast depth is adjusted for the real height of the ground. Cliffs shed snow and thin snow fades first on sunny slopes. It is an estimate, not a measurement, and must not be used to judge avalanche danger.
+From zoom 5, `src/snow.worker.ts` paints snow on each terrain tile. In Switzerland, depth comes from a local fit of station depth against height (`src/snowmodel.ts`). Elsewhere, model depth is adjusted from the model's ground height to the real one. The IMS chart then thins out light snow where it saw bare ground, and adds a dusting where it saw snow the model lacks.
+
+Checked on 23 and 26 December 2026 against about 775 automatic mountain stations in the western US, the mean error was 14 to 15 cm, against 27 to 33 cm with GFS alone. Around US towns above 600 m it was about 1.5 cm worse than GFS, usually too deep. At Swiss stations, without using their readings, it was 28 cm against 36 cm. The height adjustment was tuned on half of the US and world stations, so those figures are slightly flattering.
+
+Cliffs shed snow and thin snow fades first on sunny slopes. It is an estimate, not a measurement, and must not be used to judge avalanche danger.

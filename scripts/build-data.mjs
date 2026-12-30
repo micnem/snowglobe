@@ -1,8 +1,9 @@
-// Downloads the newest NOAA GFS run, IMS snow chart and Swiss station readings and writes compact files to public/data.
+// Downloads the newest NOAA GFS run, ECMWF and ICON snow depth, IMS snow chart and Swiss station readings and writes compact files to public/data.
 import { mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promises'
 import { PNG } from 'pngjs'
 import { decodeGrib2 } from './grib2.mjs'
 import { buildIms, cleanIms } from './ims.mjs'
+import { loadDepth, depthByte } from './depth.mjs'
 
 const OUT = new URL('../public/data/', import.meta.url)
 const S3 = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
@@ -83,9 +84,8 @@ const start = Math.max(3, Math.floor((Date.now() - run) / 3.6e6 / STEP) * STEP)
 console.log(`GFS run ${run.toISOString()}, frames f${start} to f${start + HOURS}`)
 await mkdir(OUT, { recursive: true })
 
-const stat = await fields(run, 0, { hgt: (v, l) => v === 'HGT' && l === 'surface', land: (v, l) => v === 'LAND' && l === 'surface' })
+const stat = await fields(run, 0, { land: (v, l) => v === 'LAND' && l === 'surface' })
 const id = run.toISOString().slice(0, 13).replace(/\D/g, '')
-await writeFile(new URL(`oro-${id}.png`, OUT), png(NX, NY, (x, y) => { const h = Math.max(0, Math.round(at(stat.hgt, x, y))); return [h >> 8, h & 255, at(stat.land, x, y) * 255] }))
 
 const places = JSON.parse(await get(PLACES)).features.map(f => ({ n: f.properties.name, c: f.properties.adm0name, p: f.properties.pop_max, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], fresh: 0 }))
 const hours = Array.from({ length: HOURS / STEP + 1 }, (_, i) => start + i * STEP)
@@ -102,14 +102,18 @@ async function frame(i) {
   const snow = new Float32Array(NX * NY) // mm water per hour, over the 3 h that end at this frame
   for (let k = 0; k < snow.length; k++) snow[k] = last3(d.rate, prev?.PRATE, k) * 3600 * Math.min(1, last3(d.flag, prev?.CSNOW, k))
 
+  // Land depth comes from the finer models; GFS fills in snow lying on sea ice.
+  const depth = fine.depthAt(i)
+  for (let y = 0, k = 0; y < NY; y++) for (let x = 0; x < NX; x++, k++) if (Number.isNaN(depth[k])) depth[k] = at(d.depth, x, y) || 0
+
   await writeFile(new URL(`f-${id}-${f}.png`, OUT), png(NX, NY, (x, y) => [
-    byte(255 * Math.sqrt((at(d.depth, x, y) || 0) / 4)), byte(255 * Math.sqrt(at(snow, x, y) / 6)), byte((at(d.t, x, y) - 273.15 + 70) * 2)]))
+    depthByte(depth[y * NX + x]), byte(255 * Math.sqrt(at(snow, x, y) / 6)), byte((at(d.t, x, y) - 273.15 + 70) * 2)]))
   await writeFile(new URL(`w-${id}-${f}.png`, OUT), png(720, 361, (x, y) => [byte(at(d.u, x * 2, y * 2) * 3 + 128), byte(at(d.v, x * 2, y * 2) * 3 + 128), 0]))
 
   let land = 0, cover = 0, falling = 0
   for (let y = 0; y < 360; y++) { // northern hemisphere
     const w = Math.cos((90 - y / 4) * Math.PI / 180)
-    for (let x = 0; x < NX; x++) { const k = y * NX + x; if (stat.land[k] < .5) continue; land += w; if (d.depth[k] >= .02) cover += w; if (snow[k] >= .1) falling += w }
+    for (let x = 0; x < NX; x++) { const k = y * NX + x; if (stat.land[k] < .5) continue; land += w; if (depth[y * NX + (x + NX / 2) % NX] >= .02) cover += w; if (snow[k] >= .1) falling += w }
   }
   const near = places.map(p => { const r = bilinear(snow, p.lon, p.lat); if (i) p.fresh += r * 3; return { p, r } }).filter(x => x.r >= .1).sort((a, b) => b.r - a.r)
   frames[i] = { f, time: new Date(+run + f * 3.6e6).toISOString(), cover: cover / land, falling: falling / land, cities: near.length,
@@ -118,16 +122,19 @@ async function frame(i) {
 }
 const old = await readFile(new URL('manifest.json', OUT), 'utf8').then(JSON.parse).catch(() => null)
 const imsJob = buildIms(OUT, old?.ims).catch(e => (console.warn('\nIMS chart unavailable, keeping the last one:', e.message), old?.ims ?? null))
+const fine = await loadDepth(hours.map(f => +run + f * 3.6e6))
+const blocks = await fine.writeBlocks(OUT, id)
 let next = 0
 await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { while (next < hours.length) await frame(next++) }))
 
 const ims = await imsJob
 const st = await stations().catch(e => (console.warn('\nSLF stations unavailable:', e.message), []))
 const fresh = places.sort((a, b) => b.fresh - a.fresh).slice(0, 12).map(p => ({ n: p.n, c: p.c, lon: p.lon, lat: p.lat, v: +p.fresh.toFixed(1) }))
-await writeFile(new URL('manifest.json', OUT), JSON.stringify({ id, run, built: new Date(), frames, fresh, stations: st, ims }))
+await writeFile(new URL('manifest.json', OUT), JSON.stringify({ id, run, built: new Date(), frames, fresh, stations: st, ims, blocks }))
 await cleanIms(OUT, ims?.id)
-for (const f of await readdir(OUT)) if (/^(f|w|oro)-/.test(f) && !f.includes(id)) await rm(new URL(f, OUT))
+for (const f of await readdir(OUT)) if (/^(f|w|d|oro)-/.test(f) && (!f.includes(id) || f.startsWith('oro'))) await rm(new URL(f, OUT))
 // Drop frames of this run that are already in the past.
 for (const f of await readdir(OUT)) { const m = f.match(/^[fw]-\d+-(\d+)\.png$/); if (m && !hours.includes(+m[1])) await rm(new URL(f, OUT)) }
 console.log(`\n${frames.length} frames, ${st.length} Swiss stations, snow on ${(frames[0].cover * 100).toFixed(1)}% of northern land, snowing in ${frames[0].cities} places`)
+console.log(`ECMWF run ${fine.runs.ecmwf.toISOString()}, ICON Europe run ${fine.runs.icon?.toISOString() ?? 'none'}, ${blocks.length} depth blocks`)
 if (ims) console.log(`IMS chart of ${ims.day}: snow on ${(ims.cover * 100).toFixed(1)}% of northern land, ${ims.tiles.length} tiles`)

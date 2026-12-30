@@ -2,7 +2,7 @@ import * as maplibregl from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './style.css'
-import { loadManifest, loadOro, imsTile, Frames, NX, type Frame, type Place } from './data'
+import { loadManifest, imsTile, base, Frames, NX, type Frame, type Place } from './data'
 import { Overlay } from './overlay'
 import { Flakes } from './flakes'
 import { mapStyle, satUrl } from './style'
@@ -27,7 +27,7 @@ async function start() {
   const nowIndex = Math.max(0, Math.min(m.frames.length - 1, (Date.now() - Date.parse(m.frames[0].time)) / 1.08e7))
   let t = nowIndex, playing = false
   const frames = new Frames(m), overlay = new Overlay(innerWidth < 860 ? 2048 : 4096)
-  const [oro, first] = await Promise.all([loadOro(m.id), frames.get(Math.round(t))])
+  const [now, first] = await Promise.all([frames.get(0), frames.get(Math.round(t))])
 
   // Detailed snow tiles are painted in workers from terrain plus depth estimates.
   const depthOf = (f: Frame) => Uint8Array.from({ length: f.px.length / 4 }, (_, i) => f.px[i * 4])
@@ -35,7 +35,7 @@ async function start() {
   const jobs = new Map<number, { ok: (b: ImageBitmap) => void; no: (e: Error) => void }>()
   let job = 0, rev = 0, shown = Math.round(t)
   for (const w of pool) {
-    w.postMessage({ type: 'init', stations: m.stations, oro, now: depthOf(first) })
+    w.postMessage({ type: 'init', stations: m.stations, now: depthOf(now), cur: depthOf(first), base: new URL(base, location.href).href, id: m.id, blocks: m.blocks, ims: m.ims })
     w.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); data.bmp ? j?.ok(data.bmp) : j?.no(new Error(data.error)) }
   }
   maplibregl.addProtocol('snow', async ({ url }, ac) => {
@@ -151,7 +151,7 @@ async function start() {
     if (box('l-sat').checked) parts.push('<div>Satellite: where NASA saw snow that day. Gaps are cloud or polar night.</div>')
     else if (ims && box('l-ims').checked) parts.push(`<div>Snow (white) and ice (blue) on ${fmt.format(new Date(ims.day))}, charted by US analysts from satellite and other data. It covered ${Math.round(ims.cover * 100)}% of northern land. Northern hemisphere only.</div>`)
     else if (modelled() && box('l-depth').checked) parts.push('<div><div class="ramp" style="background:linear-gradient(90deg,#ccedfa,#8cc7f5 20%,#4587e6 45%,#5247bf 70%,#7a218c)"></div><div class="ends"><span>5 cm</span><span>1 m</span><span>4 m</span></div></div>')
-    if (map.getZoom() > 8.5) parts.push(`<div>Red figures are measured depths at SLF stations.${modelled() ? ' Snow between them is estimated from height and slope.' : ''}</div>`)
+    if (map.getZoom() > 8.5) parts.push(`<div>Red figures are measured depths at SLF stations.${modelled() ? ' Snow between them is estimated.' : ''}</div>`)
     $('legend').innerHTML = parts.join('')
   }
   function layers() {

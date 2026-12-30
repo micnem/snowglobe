@@ -22,6 +22,10 @@ export function fitStations(st: St[], lon: number, lat: number, skip = -1): Fit 
   return { a: mh - b * mz, b, near: use[0].d }
 }
 export const stationDepth = (f: Fit, z: number) => Math.max(0, Math.min(500, f.a + f.b * z))
-/** Adjusts a coarse forecast depth (cm at height zo) to the real height z. */
-export const forecastDepth = (d: number, z: number, zo: number) => Math.min(600, d * Math.min(2.5, Math.exp((z - zo) / 700)))
+/** Adjusts a model depth (cm at the model's height zo) to the real height z. Tuned on mountain station readings from three days in December 2026. */
+export const forecastDepth = (d: number, z: number, zo: number) => Math.min(600, d * Math.min(1.3, Math.exp((z - zo) / 700)))
+/** Applies the IMS chart, where snow runs from 0 (bare) to 1. Stations show deep modelled snow is usually right even where IMS says bare. */
+export const withChart = (d: number, snow: number) => snow * Math.max(d, 4) + (1 - snow) * d * (.5 + .5 * step(12, 28, d))
+/** How much of the ground looks white: patchy where the chart says bare and the snow is not deep. */
+export const coverage = (d: number, snow: number) => snow + (1 - snow) * (.3 + .7 * step(12, 40, d))
 export const step = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }

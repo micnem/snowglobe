@@ -1,14 +1,14 @@
 export type Place = { n: string; c: string; lon: number; lat: number; v: number }
 export type Station = { name: string; lon: number; lat: number; z: number; hs: number; ta: number | null; at: string }
 export type FrameInfo = { f: number; time: string; cover: number; falling: number; cities: number; top: Place[] }
-export type Manifest = { id: string; run: string; frames: FrameInfo[]; fresh: Place[]; stations: Station[]; ims: Ims | null }
+export type Manifest = { id: string; run: string; frames: FrameInfo[]; fresh: Place[]; stations: Station[]; ims: Ims | null; blocks: string[] }
 /** Observed snow and ice chart: its day, share of northern land under snow, and the tiles that exist. */
 export type Ims = { id: string; day: string; cover: number; maxzoom: number; tiles: string[] }
 /** px: depth, snowfall rate and temperature bytes (RGBA, 1440x721). wind: u and v bytes (RGBA, 720x361). */
 export type Frame = { bmp: ImageBitmap; px: Uint8ClampedArray; wind: Uint8ClampedArray }
 
 export const NX = 1440, NY = 721
-const base = `${import.meta.env.BASE_URL}data/`
+export const base = `${import.meta.env.BASE_URL}data/`
 export const loadManifest = async (): Promise<Manifest> => {
   const r = await fetch(`${base}manifest.json`, { cache: 'no-cache' })
   if (!r.ok || !r.headers.get('content-type')?.includes('json')) throw new Error('No forecast data yet. Run "npm run data" first.')
@@ -29,8 +29,6 @@ async function image(name: string) {
   c.drawImage(bmp, 0, 0)
   return { bmp, px: c.getImageData(0, 0, bmp.width, bmp.height).data }
 }
-
-export const loadOro = async (id: string) => (await image(`oro-${id}.png`)).px
 
 /** Loads forecast frames on demand and keeps only the most recently used ones in memory. */
 export class Frames {

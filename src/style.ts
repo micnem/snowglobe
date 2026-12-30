@@ -14,7 +14,7 @@ export const mapStyle = (canvas: HTMLCanvasElement, stations: Station[], day: st
     swiss: { type: 'raster', tiles: ['https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg'], tileSize: 256, minzoom: 9, maxzoom: 19, bounds: [5.95, 45.81, 10.5, 47.81], attribution: '<a href="https://www.swisstopo.admin.ch">©swisstopo</a> (imagery, swissALTI3D)' },
     dem: { type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium', tileSize: 512, maxzoom: 17, attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>' },
     forecast: { type: 'canvas', canvas: canvas as unknown as string, animate: false, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] } as unknown as SourceSpecification,
-    snow: { type: 'raster', tiles: ['snow://0/{z}/{x}/{y}'], tileSize: 512, minzoom: 5, maxzoom: 17, attribution: 'Snow: NOAA GFS, <a href="https://www.slf.ch">SLF</a>' },
+    snow: { type: 'raster', tiles: ['snow://0/{z}/{x}/{y}'], tileSize: 512, minzoom: 5, maxzoom: 17, attribution: 'Snow: NOAA, ECMWF and DWD via <a href="https://open-meteo.com">Open-Meteo</a>, <a href="https://www.slf.ch">SLF</a>' },
     pole: { type: 'raster', tiles: ['pole://0/{z}/{x}/{y}'], tileSize: 128, maxzoom: 5 },
     sat: { type: 'raster', tiles: [satUrl(day)], tileSize: 256, maxzoom: 8, attribution: 'NASA GIBS' },
     ims: { type: 'raster', tiles: ['ims://0/{z}/{x}/{y}'], tileSize: 512, maxzoom: 6, bounds: [-180, 0, 180, 85.0511], attribution: '<a href="https://usicecenter.gov/Products/ImsHome">IMS: US National Ice Center</a>' },
