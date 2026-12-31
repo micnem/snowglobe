@@ -1,19 +1,17 @@
 // Merges snow depth from ECMWF (world) and ICON Europe into the coarse animation grid and finer "now" blocks.
 import { writeFile } from 'node:fs/promises'
 import sharp from 'sharp'
-import { latest, readVar, height, iconLookup, sampler, o1280 } from './om.mjs'
+import { latest, findRun, readVar, height, iconLookup, sampler, o1280 } from './om.mjs'
 
-const NX = 1440, NY = 721, HOUR = 3.6e6
+const NX = 1440, NY = 721
 const EC = 'ecmwf_ifs', IC = 'dwd_icon_eu_native'
 /** Share of ICON at a point: 1 inside Europe, fading to 0 over 3° at the edge of its area. */
 const iconShare = (b, lon, lat) => Math.max(0, Math.min(1, Math.min(lon - b.x0, b.x1 - lon, lat - b.y0, b.y1 - lat) / 3))
 export const depthByte = m => Math.max(0, Math.min(255, Math.round(255 * Math.sqrt(m / 4))))
 
 async function open(model, times) {
-  const info = await latest(model), run = new Date(info.reference_time), have = info.valid_times.map(t => Date.parse(t))
-  const pick = times.map(t => have.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a))
-  if (Math.abs(pick[0] - times[0]) > 3 * HOUR) throw new Error(`${model} run ${info.reference_time} does not cover the present`)
-  const [elev, ...depth] = await Promise.all([height(model), ...pick.map(t => readVar(model, run, new Date(t), 'snow_depth'))])
+  const valids = times.map(t => new Date(t)), run = await findRun(model, new Date((await latest(model)).reference_time), valids, 'snow_depth')
+  const [elev, ...depth] = await Promise.all([height(model), ...valids.map(v => readVar(model, run, v, 'snow_depth'))])
   return { run, elev, depth }
 }
 

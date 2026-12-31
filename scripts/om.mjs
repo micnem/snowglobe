@@ -9,10 +9,29 @@ const all = r => r.read({ type: OmDataType.FloatArray, ranges: r.getDimensions()
 export const stamp = d => d.toISOString().slice(0, 13) + '00'
 export const latest = model => retry(async () => { const r = await fetch(`${S3}/data_spatial/${model}/latest.json`); if (!r.ok) throw new Error(`${model} ${r.status}`); return r.json() })
 
+const hourUrl = (model, run, valid) => {
+  const s = run.toISOString()
+  return `${S3}/data_spatial/${model}/${s.slice(0, 10).replaceAll('-', '/')}/${s.slice(11, 13)}00Z/${stamp(valid)}.om`
+}
+/** Newest run, at or before `from`, that has the variable at the first and last given times. Some runs lack it: ECMWF's 06 and 18 UTC runs carry no snow depth. */
+export async function findRun(model, from, valids, name) {
+  for (let back = 0; back <= 30; back += 3) {
+    const run = new Date(+from - back * 3.6e6)
+    if (run > valids[0]) continue
+    const ok = await Promise.all([valids[0], valids.at(-1)].map(v => retry(async () => {
+      const url = hourUrl(model, run, v), r = await fetch(url, { method: 'HEAD' })
+      if (r.status === 404 || r.status === 403) return false
+      if (!r.ok) throw new Error(`${r.status} ${url}`)
+      return !!await (await OmFileReader.create(new OmHttpBackend({ url }))).getChildByName(name)
+    })))
+    if (ok.every(Boolean)) return run
+  }
+  throw new Error(`no recent ${model} run has ${name}`)
+}
+
 /** One variable of one forecast hour, as a flat array in the model's own cell order. */
 export const readVar = (model, run, valid, name) => retry(async () => {
-  const s = run.toISOString()
-  const url = `${S3}/data_spatial/${model}/${s.slice(0, 10).replaceAll('-', '/')}/${s.slice(11, 13)}00Z/${stamp(valid)}.om`
+  const url = hourUrl(model, run, valid)
   const root = await OmFileReader.create(new OmHttpBackend({ url }))
   const v = await root.getChildByName(name)
   if (!v) throw new Error(`${name} missing in ${url}`)
